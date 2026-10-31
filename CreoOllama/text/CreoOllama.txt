@@ -1,0 +1,54 @@
+﻿HFIT_Mainmenu
+Show Ollama Window
+显示Ollama对话框
+#
+
+HFIT_ShowOllamamenu
+Show Ollama Window
+显示Ollama对话框
+#
+
+HFIT_ShowOllamamenutips
+Show Ollama Window
+显示Ollama对话框
+#
+
+HFIT_OllamaConnFailed
+Cannot connect to the local ollama service, please make sure "ollama serve" is running
+无法连接本地 ollama 服务，请确认 ollama serve 已启动
+#
+
+HFIT_OllamaBadResponse
+Cannot parse the response returned by ollama
+ollama 返回内容无法解析
+#
+
+HFIT_UserLabel
+You: 
+【用户】
+#
+
+HFIT_AiLabel
+AI: 
+【AI】
+#
+
+HFIT_MacroResult
+[macro result]
+【宏执行结果】
+#
+
+HFIT_MacroOk
+macro submitted
+宏已提交执行
+#
+
+HFIT_MacroFailed
+macro failed
+宏执行失败
+#
+
+HFIT_NoMacro
+[no usable macro]
+【提示：当前需求无法生成可用Creo宏】
+#

@@ -1,11 +1,25 @@
 {
-    "configurations": [
-        {
-            "name": "Win32",
-            "includePath": [
-                "${workspaceFolder}/**"
-            ]
-        }
-    ],
-    "version": 4
+  "configurations": [
+    {
+      "name": "Creo 2.0 ProTOOLKIT x64 (VS2010)",
+      "includePath": [
+        "${workspaceFolder}/CreoOllama/src",
+        "${workspaceFolder}/CreoOllama/src/includes",
+        "C:/PTC/Creo 2.0/Common Files/M060/protoolkit/includes",
+        "C:/Program Files (x86)/Microsoft Visual Studio 10.0/VC/include",
+        "C:/Program Files (x86)/Microsoft SDKs/Windows/v7.0A/include"
+      ],
+      "defines": [
+        "UNICODE",
+        "_UNICODE",
+        "_WSTDIO_DEFINED",
+        "PRO_MACHINE=36",
+        "PRO_OS=4"
+      ],
+      "compilerPath": "C:/Program Files (x86)/Microsoft Visual Studio 10.0/VC/bin/amd64/cl.exe",
+      "cStandard": "c89",
+      "intelliSenseMode": "windows-msvc-x64"
+    }
+  ],
+  "version": 4
 }

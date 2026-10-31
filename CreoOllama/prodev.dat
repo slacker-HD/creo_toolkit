@@ -1,0 +1,7 @@
+name CreoOllama
+startup dll 
+allow_stop TRUE 
+exec_file D:\mydoc\creo_toolkit\CreoOllama\CreoOllama.dll
+text_dir D:\mydoc\creo_toolkit\CreoOllama\text
+revision   18.0
+end
