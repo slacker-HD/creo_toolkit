@@ -33,21 +33,6 @@ AI:
 【AI】
 #
 
-HFIT_MacroResult
-[macro result]
-【宏执行结果】
-#
-
-HFIT_MacroOk
-macro submitted
-宏已提交执行
-#
-
-HFIT_MacroFailed
-macro failed
-宏执行失败
-#
-
 HFIT_NoMacro
 [no usable macro]
 【提示：当前需求无法生成可用Creo宏】

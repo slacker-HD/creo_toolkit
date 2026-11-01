@@ -16,10 +16,9 @@
  * messages on the main thread.  Pro/TOOLKIT is only ever touched by the main
  * thread.
  *
- * Multi-turn: g_history keeps the conversation while the dialog is open, so
- * every request sends the whole chat again (like _chatHistory in the C#
- * version).  The text area shows the conversation text in g_transcript plus
- * the answer that is still arriving.
+ * Every question is independent: the request carries the system prompt and the
+ * new question only.  g_transcript is what the text area shows (the question and
+ * answer of this dialog session) and is not sent to the model.
  */
 
 /* ------------------------------------------------------------------------- */
@@ -164,57 +163,6 @@ static void TranscriptClear()
 }
 
 /* ------------------------------------------------------------------------- */
-/*                             chat history                                   */
-/* ------------------------------------------------------------------------- */
-
-typedef struct
-{
-    char *role;
-    char *content;
-} ChatEntry;
-
-/* the conversation of the current dialog session, main thread only */
-static ChatEntry *g_history = NULL;
-static int g_history_count = 0;
-
-static void HistoryAdd(const char *role, const char *content)
-{
-    ChatEntry *grown;
-    char *copy;
-
-    if (role == NULL || content == NULL)
-        return;
-
-    grown = (ChatEntry *)realloc(g_history, ((size_t)g_history_count + 1) * sizeof(ChatEntry));
-    if (grown == NULL)
-        return;
-
-    copy = _strdup(content);
-    if (copy == NULL)
-        return;
-
-    g_history = grown;
-    g_history[g_history_count].role = _strdup(role);
-    g_history[g_history_count].content = copy;
-    g_history_count++;
-}
-
-static void HistoryClear()
-{
-    int i;
-
-    for (i = 0; i < g_history_count; i++)
-    {
-        free(g_history[i].role);
-        free(g_history[i].content);
-    }
-
-    free(g_history);
-    g_history = NULL;
-    g_history_count = 0;
-}
-
-/* ------------------------------------------------------------------------- */
 /*                             system prompt file                             */
 /* ------------------------------------------------------------------------- */
 
@@ -315,17 +263,15 @@ static void AddMessage(RequestData *req, const char *role, const char *content)
 }
 
 /*
- * system prompt + whole history + the new question.
- * req->messages is sized for one more entry than needed, so AddMessage never
- * runs out of room.
+ * system prompt + the question.
+ * req->messages is sized for both entries, so AddMessage never runs out of room.
  */
 static RequestData *BuildRequest(const char *model, const char *prompt, const char *question)
 {
     RequestData *req;
     int total;
-    int i;
 
-    total = 2 + g_history_count;
+    total = 2;
 
     req = (RequestData *)malloc(sizeof(RequestData));
     if (req == NULL)
@@ -343,9 +289,6 @@ static RequestData *BuildRequest(const char *model, const char *prompt, const ch
 
     if (prompt != NULL && prompt[0] != '\0')
         AddMessage(req, "system", prompt);
-
-    for (i = 0; i < g_history_count; i++)
-        AddMessage(req, g_history[i].role, g_history[i].content);
 
     AddMessage(req, "user", question);
 
@@ -472,69 +415,33 @@ static void PumpUntilDone()
     }
 }
 
+/*
+ * main thread: pull the macro out of the answer and run it.  This is the only
+ * place that executes what the model wrote, so it must stay on the main thread
+ * (ProMacroLoad / ProMacroExecute are Pro/TOOLKIT calls).
+ *
+ * ProMacroLoad() only queues the commands, it cannot report whether they
+ * worked, so this is silent: nothing goes into the transcript and nothing is
+ * fed back to the model.  Returns 1 when the answer had a macro to run.
+ */
 static int RunMacro(const char *answer)
 {
     char *code;
-    char *label;
-    char *text;
-    char *tail;
     wchar_t *wide;
-    ProError status;
-    size_t size;
-    int ok;
 
     code = MacroExtract(answer);
     if (code == NULL)
         return 0;
 
-    label = MessageOr("HFIT_MacroResult", "[macro result]");
-    TranscriptAppend("\n");
-    TranscriptAppend(label);
-    TranscriptAppend("\n");
-    TranscriptAppend(code);
-    TranscriptAppend("\n");
-    free(label);
-
     wide = Utf8ToWide(code);
     free(code);
+    if (wide == NULL)
+        return 0;
 
-    status = PRO_TK_BAD_INPUTS;
-    if (wide != NULL)
-    {
-        status = ProMacroLoad(wide);
-        if (status == PRO_TK_NO_ERROR)
-            (void)ProMacroExecute();
-        free(wide);
-    }
+    if (ProMacroLoad(wide) == PRO_TK_NO_ERROR)
+        (void)ProMacroExecute();
 
-    ok = (status == PRO_TK_NO_ERROR);
-    text = MessageOr(ok ? "HFIT_MacroOk" : "HFIT_MacroFailed", ok ? "macro submitted" : "macro load failed");
-
-    /* "macro submitted" / "macro load failed (TK 5)" */
-    size = strlen(text) + 32;
-    tail = (char *)malloc(size);
-    if (tail != NULL)
-    {
-        tail[0] = '\0';
-        strcat_s(tail, size, text);
-
-        if (!ok)
-        {
-            char number[32];
-
-            sprintf_s(number, sizeof(number), " (TK %d)", (int)status);
-            strcat_s(tail, size, number);
-        }
-
-        TranscriptAppend(tail);
-        TranscriptAppend("\n");
-
-        /* let the next turn know how it went */
-        HistoryAdd("system", tail);
-    }
-
-    free(tail);
-    free(text);
+    free(wide);
     return 1;
 }
 
@@ -585,7 +492,7 @@ static void OnSend()
 
     prompt = LoadSystemPrompt();
 
-    /* system prompt + whole history + the new question */
+    /* system prompt + the new question */
     req = BuildRequest(model_utf8, prompt, query_utf8);
     free(prompt);
     if (req == NULL)
@@ -608,8 +515,6 @@ static void OnSend()
     g_busy = 1;
 
     /* transcript: the question, then the AI label, the answer follows */
-    HistoryAdd("user", query_utf8);
-
     if (g_transcript_len > 0)
         TranscriptAppend("\n\n");
     label = MessageOr("HFIT_UserLabel", "User: ");
@@ -654,7 +559,6 @@ static void OnSend()
 
     if (answer != NULL && answer[0] != '\0')
     {
-        HistoryAdd("assistant", answer);
         TranscriptAppend(answer);
         TranscriptAppend("\n");
 
@@ -685,6 +589,7 @@ done:;
 
 static void OnCancel()
 {
+    ProError status;
     if (g_busy)
     {
         InterlockedExchange(&g_abandoned, 1);
@@ -696,7 +601,7 @@ static void OnCancel()
         LeaveCriticalSection(&g_lock);
     }
 
-    ProUIDialogExit(DIALOGNAME, 0);
+    status = ProUIDialogExit(DIALOGNAME, 0);
 }
 
 static uiCmdAccessState AccessDefault(uiCmdAccessMode access_mode)
@@ -711,21 +616,20 @@ void ShowOllama()
     if (g_busy)
         return;
 
-    /* every dialog session starts a new conversation */
-    HistoryClear();
+    /* every dialog session starts with an empty text area */
     TranscriptClear();
 
     status = ProUIDialogCreate(DIALOGNAME, DIALOGNAME);
     if (status != PRO_TK_NO_ERROR)
         return;
 
-    ProUIPushbuttonActivateActionSet(DIALOGNAME, SENDNAME, (ProUIAction)OnSend, NULL);
-    ProUIPushbuttonActivateActionSet(DIALOGNAME, CANCELNAME, (ProUIAction)OnCancel, NULL);
+    status = ProUIPushbuttonActivateActionSet(DIALOGNAME, SENDNAME, (ProUIAction)OnSend, NULL);
+    status = ProUIPushbuttonActivateActionSet(DIALOGNAME, CANCELNAME, (ProUIAction)OnCancel, NULL);
 
-    ProUIInputpanelValueSet(DIALOGNAME, INPUTMODELNAME, OLLAMA_DEFAULT_MODEL);
+    status = ProUIInputpanelValueSet(DIALOGNAME, INPUTMODELNAME, OLLAMA_DEFAULT_MODEL);
 
-    ProUIDialogActivate(DIALOGNAME, NULL);
-    ProUIDialogDestroy(DIALOGNAME);
+    status = ProUIDialogActivate(DIALOGNAME, NULL);
+    status = ProUIDialogDestroy(DIALOGNAME);
 }
 
 int user_initialize()
